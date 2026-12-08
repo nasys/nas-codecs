@@ -17,7 +17,7 @@
   <label>Supported devices: UL2002, UL2003, UL2014, UL2020, UL2021, UL2023, UL2024, UL2030, UL2033, UL2034, UL2053 with 1.1.x firmwares.</label><br><br>
   <label for="fport">fPort: </label>
   <select id="fport">
-  
+
     <option value="23">23 - Status</option>
     <option value="26">26 - Usage</option>
     <option value="49">49 - Config Requests</option>
@@ -33,7 +33,7 @@
   <input type="text" id="payload_raw" size="100"><br><br>
 <p id="demo"></p>
 </div>
-<div class="footer">Generated at 2026-09-01T09:09:10.318Z</div>
+<div class="footer">Generated at 2026-12-08T07:40:10.570Z</div>
 <script>
 
 /// CODEC JAVASCRIPT STARTS FROM HERE
@@ -606,6 +606,23 @@ function decodeProfileConfig(dataView, result, err) {
   }
 }
 
+function isProfileIdList(dataView) {
+  var left = dataView.availableLen();
+  if (left < 2) {
+    return left > 0;
+  }
+  var steps = dataView.buffer[dataView.offset + 1];
+  return left !== 5 + steps * 2;
+}
+
+function decodeProfileIdList(dataView, result) {
+  result.packet_type = 'profile_id_list';
+  result.profile_ids = [];
+  while (dataView.availableLen()) {
+    result.profile_ids.push(dataView.getUint8());
+  }
+}
+
 function decodeTimeConfig(dataView, result, err) {
   result.packet_type = 'time_config_packet';
 
@@ -850,7 +867,11 @@ function decodeFport50(dataView, result, err) {
       decodeCalendarConfigV11(dataView, result);
       return;
     case 0x21:
-      decodeProfileConfig(dataView, result, err);
+      if (isProfileIdList(dataView)) {
+        decodeProfileIdList(dataView, result);
+      } else {
+        decodeProfileConfig(dataView, result, err);
+      }
       return;
     case 0x22:
       decodeFadeConfig(dataView, result, err);
@@ -1876,8 +1897,8 @@ function runOnPageLoad() {
     }
 }
 
-window.onload = runOnPageLoad;    
- 
+window.onload = runOnPageLoad;
+
 function is_base64() {
     return document.getElementById('payload_is_base64').checked;
 }
@@ -1925,9 +1946,9 @@ const dataInputHandler = function(e) {
     if (is_base64()) {
       var filtered = filterForBase64(raw);
       document.getElementById('payload_raw').value = filtered;
-  
+
       var buffer = Array.from(base64ToBytes(filtered));
-  
+
     }
     else {
       var filtered = filterForHex(raw);
@@ -1937,7 +1958,7 @@ const dataInputHandler = function(e) {
         return;
       }
       document.getElementById('payload_raw').value = filtered;
-  
+
       var buffer = hexToBytes(filtered);
     }
     var res = decodeRaw(fport, buffer);
@@ -1946,10 +1967,10 @@ const dataInputHandler = function(e) {
     replaceUrlParams(fport, hex_buf);
 }
 
-document.getElementById('payload_raw').addEventListener('input', dataInputHandler);  
-document.getElementById('fport').addEventListener('input', dataInputHandler);  
+document.getElementById('payload_raw').addEventListener('input', dataInputHandler);
+document.getElementById('fport').addEventListener('input', dataInputHandler);
 document.getElementById('payload_is_base64').addEventListener('input', dataInputHandler);
-document.getElementById('payload_is_base64').addEventListener('input', base64InputHandler);  
+document.getElementById('payload_is_base64').addEventListener('input', base64InputHandler);
 
 </script>
 

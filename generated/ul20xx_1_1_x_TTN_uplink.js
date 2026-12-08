@@ -566,6 +566,23 @@ function decodeProfileConfig(dataView, result, err) {
   }
 }
 
+function isProfileIdList(dataView) {
+  var left = dataView.availableLen();
+  if (left < 2) {
+    return left > 0;
+  }
+  var steps = dataView.buffer[dataView.offset + 1];
+  return left !== 5 + steps * 2;
+}
+
+function decodeProfileIdList(dataView, result) {
+  result.packet_type = 'profile_id_list';
+  result.profile_ids = [];
+  while (dataView.availableLen()) {
+    result.profile_ids.push(dataView.getUint8());
+  }
+}
+
 function decodeTimeConfig(dataView, result, err) {
   result.packet_type = 'time_config_packet';
 
@@ -810,7 +827,11 @@ function decodeFport50(dataView, result, err) {
       decodeCalendarConfigV11(dataView, result);
       return;
     case 0x21:
-      decodeProfileConfig(dataView, result, err);
+      if (isProfileIdList(dataView)) {
+        decodeProfileIdList(dataView, result);
+      } else {
+        decodeProfileConfig(dataView, result, err);
+      }
       return;
     case 0x22:
       decodeFadeConfig(dataView, result, err);

@@ -238,6 +238,58 @@ describe('Config packts', () => {
     });
   });
 
+  test('profile_id_list', () => {
+    testPacket({
+      decoderFn: decodeRaw,
+      fport: 50,
+      data: '21 00 01 04',
+      expected: {
+        data: {
+          "packet_type": "profile_id_list",
+          "profile_ids": [0, 1, 4]
+        }, errors: [],
+        warnings: [],
+      },
+    });
+  });
+
+  test('profile_id_list with a single profile', () => {
+    testPacket({
+      decoderFn: decodeRaw,
+      fport: 50,
+      data: '21 05',
+      expected: {
+        data: {
+          "packet_type": "profile_id_list",
+          "profile_ids": [5]
+        }, errors: [],
+        warnings: [],
+      },
+    });
+  });
+
+  test('profile_config_packet with 3 steps is not an id list', () => {
+    testPacket({
+      decoderFn: decodeRaw,
+      fport: 50,
+      data: '21 05 03 06 C0 00 00 1E 24 00 6C 64',
+      expected: {
+        data: {
+          "packet_type": "profile_config_packet",
+          "profile_id": 5,
+          "address": "dali_single_3",
+          "days_active": ["sat", "sun"],
+          "dimming_steps": [
+            { "step_time": "00:00", "dimming_level__percent": 30 },
+            { "step_time": "06:00", "dimming_level__percent": 0 },
+            { "step_time": "18:00", "dimming_level__percent": 100 }
+          ]
+        }, errors: [],
+        warnings: [],
+      },
+    });
+  });
+
   test('fallback_dim_config_packet from DS', () => {
     testPacket({
       decoderFn: decodeRaw,
