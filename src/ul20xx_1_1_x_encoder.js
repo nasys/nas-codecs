@@ -243,7 +243,14 @@ function convertMonth(data){
 
 function encode_holiday_config(data, pack, err){
     pack.addUint8(0x23);
-    pack.addUint8(data.holidays.length <= 24 ?data.holidays.length: 'invalid', 'holiday_length');
+    // length: number of holidays in bits 0-6, bit 7 exact_date (holidays on the configured month and day).
+    // exact_date defaults to true; false keeps the FW 1.1.30 and older lookup.
+    var exactDate = data.exact_date === undefined ? true : data.exact_date;
+    var length = data.holidays.length <= 24 ? data.holidays.length : 'invalid';
+    var lengthBits = new BitPack(err);
+    lengthBits.addBit(exactDate, 'exact_date');
+    var exactDateBit = lengthBits.data_byte << 7;
+    pack.addUint8(length === 'invalid' ? length : length | exactDateBit, 'holiday_length');
 
     for (var i = 0; i < data.holidays.length; i++){
         var Month_Day = convertMonth(data.holidays[i])

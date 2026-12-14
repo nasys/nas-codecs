@@ -77,6 +77,7 @@ var config_packet_list = {
     }},
     'holiday_config_packet':{"data": {
       "packet_type": "holiday_config_packet",
+      "exact_date": true,
       "holidays": [
         "05/01"
       ]

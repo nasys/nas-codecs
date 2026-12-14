@@ -437,7 +437,14 @@ function convertMonth(data){
 
 function encode_holiday_config(data, pack, err){
     pack.addUint8(0x23);
-    pack.addUint8(data.holidays.length <= 24 ?data.holidays.length: 'invalid', 'holiday_length');
+    // length: number of holidays in bits 0-6, bit 7 exact_date (holidays on the configured month and day).
+    // exact_date defaults to true; false keeps the FW 1.1.30 and older lookup.
+    var exactDate = data.exact_date === undefined ? true : data.exact_date;
+    var length = data.holidays.length <= 24 ? data.holidays.length : 'invalid';
+    var lengthBits = new BitPack(err);
+    lengthBits.addBit(exactDate, 'exact_date');
+    var exactDateBit = lengthBits.data_byte << 7;
+    pack.addUint8(length === 'invalid' ? length : length | exactDateBit, 'holiday_length');
 
     for (var i = 0; i < data.holidays.length; i++){
         var Month_Day = convertMonth(data.holidays[i]);
@@ -870,7 +877,7 @@ function encode_packet(data, pack, err) {
     } else if (data.packet_type === 'fade_config_packet'){
         encode_fade_config(data, pack, err);
     } else if (data.packet_type === 'holiday_config_packet'){
-        encode_holiday_config(data, pack);
+        encode_holiday_config(data, pack, err);
     } else if (data.packet_type === 'dali_monitor_config_packet'){
         encode_dali_monitor_config(data, pack, err);
     } else if (data.packet_type === 'fallback_dim_config_packet'){
@@ -1500,7 +1507,12 @@ function decodeHolidayConfig(dataView, result) {
   result.packet_type = 'holiday_config_packet';
   result.holidays = [];
 
-  var len = dataView.getUint8();
+  // length: number of holidays in bits 0-6, bit 7 exact_date
+  // exact_date true: holidays run on the configured month and day
+  // exact_date false: FW 1.1.30 and older lookup, one month later and one day earlier
+  var lengthBits = dataView.getUint8Bits();
+  var len = lengthBits.getBits(7);
+  result.exact_date = lengthBits.getBits(1);
   for (var i = 0; i < len; i += 1) {
     result.holidays.push(decodeMonthDay(dataView));
   }

@@ -113,6 +113,37 @@ describe('UL20xx packet encoder', () => {
     test_decode_encode(bytes, fport);
   });
 
+  test('50_holiday_config_packet exact_date', () => {
+    test_decode_encode(hexToBytes('2383010105010C17'), 50);
+    test_decode_encode(hexToBytes('2380'), 50);
+  });
+
+  test('50_holiday_config_packet exact_date max 24 holidays', () => {
+    test_decode_encode(hexToBytes('2398' + '0C1F'.repeat(24)), 50);
+  });
+
+  test('50_holiday_config_packet exact_date defaults to true', () => {
+    var res = rawEncode({ data: { packet_type: 'holiday_config_packet', holidays: ['01/01', '05/01', '12/23'] } });
+    expect(res.fPort).toEqual(50);
+    expect(res.bytes).toEqual(hexToBytes('2383010105010C17'));
+    expect(res.errors).toEqual([]);
+    expect(res.warnings).toEqual([]);
+  });
+
+  test('50_holiday_config_packet exact_date false keeps the old lookup', () => {
+    var res = rawEncode({ data: { packet_type: 'holiday_config_packet', exact_date: false, holidays: ['05/01'] } });
+    expect(res.bytes).toEqual(hexToBytes('23010501'));
+    expect(res.errors).toEqual([]);
+    expect(res.warnings).toEqual([]);
+  });
+
+  test('50_holiday_config_packet 25 holidays is invalid', () => {
+    var holidays = [];
+    for (var i = 0; i < 25; i++) holidays.push('01/01');
+    var res = rawEncode({ data: { packet_type: 'holiday_config_packet', holidays: holidays } });
+    expect(res.errors.length + res.warnings.length).toBeGreaterThan(0);
+  });
+
   test('50_location_config_packet DS', () => {
     var bytes = hexToBytes('2612AC5E6D230017C10EC396C3B662696B75205374722E20322D3136');
     var fport = 50;
@@ -147,6 +178,22 @@ describe('UL20xx packet encoder', () => {
     var bytes = hexToBytes('FE 01 50 28 00 0D 5802');
     var fport = 50;
     test_decode_encode(bytes, fport)
+  });
+  test('50_chained_config_packet with old and exact_date holidays', () => {
+    // holidays in the middle and at the end, old (0x01) and exact_date (0x81)
+    test_decode_encode(hexToBytes('FE 23 01 06 18 23 81 06 18 25 28'), 50);
+    test_decode_encode(hexToBytes('FE 25 28 23 82 01 01 0C 18'), 50);
+    test_decode_encode(hexToBytes('FE 25 28 23 02 01 01 0C 18'), 50);
+  });
+  test('50_chained_config_packet holidays exact_date defaults to true', () => {
+    var res = rawEncode({ data: { packet_type: 'chained_config_packet', payloads: [
+      { packet_type: 'holiday_config_packet', holidays: ['06/24'] },
+      { packet_type: 'fallback_dim_config_packet', fallback_dimming_level__percent: 40 },
+    ] } });
+    expect(res.fPort).toEqual(50);
+    expect(res.bytes).toEqual(hexToBytes('FE 23 81 06 18 25 28'));
+    expect(res.errors).toEqual([]);
+    expect(res.warnings).toEqual([]);
   });
   test('49_simple_config_req DS', () => {
     var bytes = hexToBytes('5200');

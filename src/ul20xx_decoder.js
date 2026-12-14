@@ -504,7 +504,12 @@ export function decodeHolidayConfig(dataView, result) {
     result.holidays.push(decodeMonthDay(dataView));
   }
   // #else
-  var len = dataView.getUint8();
+  // length: number of holidays in bits 0-6, bit 7 exact_date
+  // exact_date true: holidays run on the configured month and day
+  // exact_date false: FW 1.1.30 and older lookup, one month later and one day earlier
+  var lengthBits = dataView.getUint8Bits();
+  var len = lengthBits.getBits(7);
+  result.exact_date = lengthBits.getBits(1);
   for (var i = 0; i < len; i += 1) {
     result.holidays.push(decodeMonthDay(dataView));
   }

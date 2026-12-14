@@ -39,7 +39,7 @@
     <pre><code id="payload_strick"></code></pre>
   </div>
 </div>
-<div class="footer">Generated at 2026-10-30T12:26:17.955Z</div>
+<div class="footer">Generated at 2026-12-14T13:14:10.248Z</div>
 <script>
 /// CODEC JAVASCRIPT STARTS FROM HERE
 
@@ -482,7 +482,14 @@ function convertMonth(data){
 
 function encode_holiday_config(data, pack, err){
     pack.addUint8(0x23);
-    pack.addUint8(data.holidays.length <= 24 ?data.holidays.length: 'invalid', 'holiday_length');
+    // length: number of holidays in bits 0-6, bit 7 exact_date (holidays on the configured month and day).
+    // exact_date defaults to true; false keeps the FW 1.1.30 and older lookup.
+    var exactDate = data.exact_date === undefined ? true : data.exact_date;
+    var length = data.holidays.length <= 24 ? data.holidays.length : 'invalid';
+    var lengthBits = new BitPack(err);
+    lengthBits.addBit(exactDate, 'exact_date');
+    var exactDateBit = lengthBits.data_byte << 7;
+    pack.addUint8(length === 'invalid' ? length : length | exactDateBit, 'holiday_length');
 
     for (var i = 0; i < data.holidays.length; i++){
         var Month_Day = convertMonth(data.holidays[i]);
@@ -915,7 +922,7 @@ function encode_packet(data, pack, err) {
     } else if (data.packet_type === 'fade_config_packet'){
         encode_fade_config(data, pack, err);
     } else if (data.packet_type === 'holiday_config_packet'){
-        encode_holiday_config(data, pack);
+        encode_holiday_config(data, pack, err);
     } else if (data.packet_type === 'dali_monitor_config_packet'){
         encode_dali_monitor_config(data, pack, err);
     } else if (data.packet_type === 'fallback_dim_config_packet'){
@@ -1100,6 +1107,7 @@ var config_packet_list = {
     }},
     'holiday_config_packet':{"data": {
       "packet_type": "holiday_config_packet",
+      "exact_date": true,
       "holidays": [
         "05/01"
       ]
@@ -1846,6 +1854,23 @@ function decodeProfileConfig(dataView, result, err) {
   }
 }
 
+function isProfileIdList(dataView) {
+  var left = dataView.availableLen();
+  if (left < 2) {
+    return left > 0;
+  }
+  var steps = dataView.buffer[dataView.offset + 1];
+  return left !== 5 + steps * 2;
+}
+
+function decodeProfileIdList(dataView, result) {
+  result.packet_type = 'profile_id_list';
+  result.profile_ids = [];
+  while (dataView.availableLen()) {
+    result.profile_ids.push(dataView.getUint8());
+  }
+}
+
 function decodeTimeConfig(dataView, result, err) {
   result.packet_type = 'time_config_packet';
 
@@ -1878,7 +1903,12 @@ function decodeHolidayConfig(dataView, result) {
   result.packet_type = 'holiday_config_packet';
   result.holidays = [];
 
-  var len = dataView.getUint8();
+  // length: number of holidays in bits 0-6, bit 7 exact_date
+  // exact_date true: holidays run on the configured month and day
+  // exact_date false: FW 1.1.30 and older lookup, one month later and one day earlier
+  var lengthBits = dataView.getUint8Bits();
+  var len = lengthBits.getBits(7);
+  result.exact_date = lengthBits.getBits(1);
   for (var i = 0; i < len; i += 1) {
     result.holidays.push(decodeMonthDay(dataView));
   }
@@ -2090,7 +2120,11 @@ function decodeFport50(dataView, result, err) {
       decodeCalendarConfigV11(dataView, result);
       return;
     case 0x21:
-      decodeProfileConfig(dataView, result, err);
+      if (isProfileIdList(dataView)) {
+        decodeProfileIdList(dataView, result);
+      } else {
+        decodeProfileConfig(dataView, result, err);
+      }
       return;
     case 0x22:
       decodeFadeConfig(dataView, result, err);

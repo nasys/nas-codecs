@@ -53,6 +53,7 @@ describe('Config packts', () => {
       expected: {
         data: {
           "packet_type": "holiday_config_packet",
+          "exact_date": false,
           "holidays": [
             "01/01",
             "02/18",
@@ -330,10 +331,77 @@ describe('Config packts', () => {
       expected: {
         data: {
           "packet_type": "holiday_config_packet",
+          "exact_date": false,
           "holidays": [
             "01/01",
             "05/01",
             "12/23"
+          ]
+        },errors: [],
+        warnings: [],
+      },
+    });
+  });
+
+  test('holiday_config_packet with exact_date', () => {
+    testPacket({
+      decoderFn: decodeRaw,
+      fport: 50,
+      data: '23 83 01 01 05 01 0C 17',
+      expected: {
+        data: {
+          "packet_type": "holiday_config_packet",
+          "exact_date": true,
+          "holidays": [
+            "01/01",
+            "05/01",
+            "12/23"
+          ]
+        },errors: [],
+        warnings: [],
+      },
+    });
+  });
+
+  test('holiday_config_packet exact_date without holidays', () => {
+    testPacket({
+      decoderFn: decodeRaw,
+      fport: 50,
+      data: '23 80',
+      expected: {
+        data: {
+          "packet_type": "holiday_config_packet",
+          "exact_date": true,
+          "holidays": []
+        },errors: [],
+        warnings: [],
+      },
+    });
+  });
+
+  test('holiday_config_packet in a chain, old and exact_date', () => {
+    testPacket({
+      decoderFn: decodeRaw,
+      fport: 50,
+      data: 'FE 23 01 06 18 23 81 06 18 25 28',
+      expected: {
+        data: {
+          "packet_type": "chained_config_packet",
+          "payloads": [
+            {
+              "packet_type": "holiday_config_packet",
+              "exact_date": false,
+              "holidays": ["06/24"]
+            },
+            {
+              "packet_type": "holiday_config_packet",
+              "exact_date": true,
+              "holidays": ["06/24"]
+            },
+            {
+              "packet_type": "fallback_dim_config_packet",
+              "fallback_dimming_level__percent": 40
+            }
           ]
         },errors: [],
         warnings: [],
