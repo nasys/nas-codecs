@@ -322,7 +322,14 @@ describe('Commands', () => {
       expected: {
         data: {
           "packet_type": "custom_dali_request",
-          "query_data_raw": "48A1FE48A2A848A3FE48A4FE48A507"
+          "query_data_raw": "48A1FE48A2A848A3FE48A4FE48A507",
+          "dali_queries": [
+            { "address": "dali_single_36", "dali_query": 161, "dali_response": 254 },
+            { "address": "dali_single_36", "dali_query": 162, "dali_response": 168 },
+            { "address": "dali_single_36", "dali_query": 163, "dali_response": 254 },
+            { "address": "dali_single_36", "dali_query": 164, "dali_response": 254 },
+            { "address": "dali_single_36", "dali_query": 165, "dali_response": 7 }
+          ]
         }, errors: [],
         warnings: [],
       },
@@ -514,7 +521,8 @@ describe('Boot, etc sys packets', () => {
             "dig_input": true,
             "ldr_input": true,
             "open_drain_output": false,
-            "metering": false
+            "metering": false,
+            "metering_own_consumption": false
           },
           "dali_supply_state__V": "bus_high",
           "dali_power_source_external": "external",
@@ -545,7 +553,8 @@ describe('Boot, etc sys packets', () => {
             "dig_input": false,
             "ldr_input": true,
             "open_drain_output": false,
-            "metering": true
+            "metering": true,
+            "metering_own_consumption": true  // features byte 0x68, bit 6 set
           },
           "dali_supply_state__V": "bus_high",
           "dali_power_source_external": "internal",

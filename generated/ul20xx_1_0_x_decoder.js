@@ -392,6 +392,7 @@ function decodeProfileConfig(dataView, result, err) {
   }
 }
 
+
 function decodeTimeConfig(dataView, result, err) {
   result.packet_type = 'time_config_packet';
 
@@ -734,28 +735,54 @@ function decodeDimmingCommand(dataView, result, err) {
   }
 }
 
-function decodeCustomDaliReq(dataView, result, err) {
+function decodeCustomDaliReq(dataView, result, err, direction) {
   result.packet_type = 'custom_dali_request';
 
+  var len = dataView.availableLen();
   var offset = dataView.offset;
-  result.query_data_raw = bytesToHexStr(dataView.getRaw(dataView.availableLen()));
+  result.query_data_raw = bytesToHexStr(dataView.getRaw(len));
   // restore previous offset like the getRaw read never happened
   dataView.offset = offset;
 
-  // if lengt is 2 then address+query, 3 then address+query+asnwer.
-  // If length is more, we cant assume anything, because we dont know if its uplink or downlink.
-  if (dataView.availableLen() > 3) {
-    dataView.getRaw(dataView.availableLen());
+  // downlink: 1-5 (address, query) pairs
+  // uplink: one (address, query, answer) triplet per answered query, 0-5 of them
+  // 6 bytes fits both, it is taken as uplink unless the direction is known
+  var isUplink;
+  if (direction === 'uplink') {
+    isUplink = true;
+  } else if (direction === 'downlink') {
+    isUplink = false;
+  } else {
+    isUplink = len % 3 === 0;
+  }
+  var entryLen = isUplink ? 3 : 2;
+  if (len % entryLen !== 0) {
+    err.errors.push('invalid_packet_length');
+    dataView.getRaw(len);
     return;
   }
+  if (len === 0) {
+    err.warnings.push(isUplink ? 'custom_dali_request_failed' : 'custom_dali_request_empty');
+  }
 
-  var addr = dataView.getUint8();
-  result.address = addressParse(addr, null, err);
+  result.dali_queries = [];
+  while (dataView.availableLen()) {
+    var query = {};
+    query.address = addressParse(dataView.getUint8(), null, err);
+    query.dali_query = dataView.getUint8();
+    if (isUplink) {
+      query.dali_response = dataView.getUint8();
+    }
+    result.dali_queries.push(query);
+  }
 
-  result.dali_query = dataView.getUint8();
-
-  if (dataView.availableLen() === 1) {
-    result.dali_response = dataView.getUint8();
+  // a single query is also given on the top level, as before
+  if (result.dali_queries.length === 1) {
+    result.address = result.dali_queries[0].address;
+    result.dali_query = result.dali_queries[0].dali_query;
+    if (isUplink) {
+      result.dali_response = result.dali_queries[0].dali_response;
+    }
   }
 }
 
@@ -841,7 +868,7 @@ function decodeWriteDriverMemory(dataView, result, err) {
     return;
   }
 
-  decodeDriverMemoryPartial(dataView, result);
+  decodeDriverMemoryPartial(dataView, result, err);
   result.memory_value = bytesToHexStr(dataView.getRaw(dataView.availableLen()));
 }
 
@@ -868,14 +895,14 @@ function decodeOpenDrainSwitching(dataView, result) {
   result.open_drain_output_on = dataView.getUint8Bits().getBits(1);
 }
 
-function decodeFport60(dataView, result, err) {
+function decodeFport60(dataView, result, err, direction) {
   var header = dataView.getUint8();
   switch (header) {
     case 0x01:
       decodeDimmingCommand(dataView, result, err);
       return;
     case 0x03:
-      decodeCustomDaliReq(dataView, result, err);
+      decodeCustomDaliReq(dataView, result, err, direction);
       return;
     case 0x04:
       decodeCustomDaliCommand(dataView, result);
@@ -1176,10 +1203,12 @@ function errorCodeParser(reason) {
       return 'internal_error';
     case 0x0E:
       return 'packet_size_error';
+    case 0x80:
+      return 'profile_no_room_error';
     case 0x81:
       return 'profile_id_seq_error';
     case 0x82:
-      return 'profile_destination_eror';
+      return 'profile_destination_error';
     case 0x83:
       return 'profile_days_error';
     case 0x84:
@@ -1188,6 +1217,8 @@ function errorCodeParser(reason) {
       return 'profile_step_value_error';
     case 0x86:
       return 'profile_step_unsorted_error';
+    case 0x87:
+      return 'profile_days_overlap_error';
     default:
       return 'invalid_error_code';
   }
@@ -1276,11 +1307,15 @@ function decodeFport61(dataView, result, err) {
       if (overVoltage) err.warnings.push('metering_over_voltage');
       if (lowPowerFactor) err.warnings.push('metering_low_power_factor');
 
-      result.power__W = dataView.getUint16();
+      // 0xFFFF / 0xFF: no reading
+      var alertPower = dataView.getUint16();
+      result.power__W = alertPower === 0xFFFF ? 'unavailable' : alertPower;
 
-      result.voltage__V = dataView.getUint16();
+      var alertVoltage = dataView.getUint16();
+      result.voltage__V = alertVoltage === 0xFFFF ? 'unavailable' : alertVoltage;
 
-      result.power_factor = dataView.getUint8() / 100;
+      var alertPf = dataView.getUint8();
+      result.power_factor = alertPf === 0xFF ? 'unavailable' : alertPf / 100;
       return;
     default:
       err.errors.push('invalid_packet_type');
@@ -1301,7 +1336,7 @@ function decodeFport49(dataView, result, err) {
       result.packet_type = 'status_config_request';
       return;
     case 0x09:
-      result.packet_type = 'time_config_packet';
+      result.packet_type = 'time_config_request';
       return;
     case 0x0B:
       result.packet_type = 'usage_config_request';
@@ -1313,7 +1348,7 @@ function decodeFport49(dataView, result, err) {
       result.packet_type = 'onboard_led_config_request';
       return;
     case 0x16:
-      result.packet_type = 'metering_alert_confic_request';
+      result.packet_type = 'metering_alert_config_request';
       return;
     case 0x52:
       result.packet_type = 'multicast_config_request';
@@ -1360,7 +1395,9 @@ function decodeFport51(dataView, result, err) {
   }
 }
 
-function decodeByFport(fport, bytes, result, err) {
+// direction: 'uplink', 'downlink' or undefined (unknown, e.g. the playground).
+// Only needed where the same header has a different uplink and downlink layout of the same length.
+function decodeByFport(fport, bytes, result, err, direction) {
   var dataView = new BinaryExtract(bytes);
   if (dataView.availableLen() === 0) {
     err.errors.push('empty_payload');
@@ -1375,7 +1412,7 @@ function decodeByFport(fport, bytes, result, err) {
   } else if (fport === 51) {
     decodeFport51(dataView, result, err);
   } else if (fport === 60) {
-    decodeFport60(dataView, result, err);
+    decodeFport60(dataView, result, err, direction);
   } else if (fport === 61) {
     decodeFport61(dataView, result, err);
   } else if (fport === 99) {
@@ -1389,11 +1426,11 @@ function decodeByFport(fport, bytes, result, err) {
   }
 }
 
-function decodeRaw(fport, bytes) {
+function decodeRaw(fport, bytes, direction) {
   var res = {};
   var err = { errors: [], warnings: [] };
   try {
-    decodeByFport(fport, bytes, res, err);
+    decodeByFport(fport, bytes, res, err, direction);
   } catch (error) {
     err.errors.push("decoder_error " + error.message);
   }

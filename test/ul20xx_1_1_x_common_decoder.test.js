@@ -93,7 +93,7 @@ describe('Config packts', () => {
       expected: {
         data: {
           "packet_type": "light_sensor_config_packet",
-          "notification_on_every_step": false,
+          "deprecated_notification_on_every_step": false,
           "light_sensor_clamps_profile": true,
           "light_sensor_clamps_dig": true,
           "interpolate_steps": true,
@@ -142,8 +142,9 @@ describe('Config packts', () => {
       expected: {
         data: {
           "packet_type": "dig_input_config_packet",
-          "dig_enabled": 1,
+          "dig_enabled": true,
           "dig_mode_button": true,
+          "dig_high_priority": "always",
           "polarity_high_or_rising": true,
           "notification_on_activation": false,
           "notification_on_inactivation": false,
@@ -154,7 +155,7 @@ describe('Config packts', () => {
           "on_delay__s": 0,
           "off_delay__s": 120
         },errors: [],
-        warnings: [],
+        warnings: ['invalid_dig_index'],
       },
     });
   });

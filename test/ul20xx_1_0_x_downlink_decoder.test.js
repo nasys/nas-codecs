@@ -179,7 +179,7 @@ describe('Config requests', () => {
       data: '16',
       expected: {
         data: { 
-          packet_type: 'metering_alert_confic_request' 
+          packet_type: 'metering_alert_config_request' 
         }, errors: [],
         warnings: [],
         },
@@ -261,7 +261,14 @@ describe('Commands', () => {
       expected: {
         data: {
           "packet_type": "custom_dali_request",
-          "query_data_raw": "48A148A248A348A448A5"
+          "query_data_raw": "48A148A248A348A448A5",
+          "dali_queries": [
+            { "address": "dali_single_36", "dali_query": 161 },
+            { "address": "dali_single_36", "dali_query": 162 },
+            { "address": "dali_single_36", "dali_query": 163 },
+            { "address": "dali_single_36", "dali_query": 164 },
+            { "address": "dali_single_36", "dali_query": 165 }
+          ]
         }, errors: [],
         warnings: [],
       },

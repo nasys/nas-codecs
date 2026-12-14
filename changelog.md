@@ -1,3 +1,28 @@
+# Version 0.13.0 14.12.2026 (Breaking changes)
+ - UL20xx_1_1_x, aligned with firmware 1.1.x and the public docs:
+    - decodeRaw takes optional direction ('uplink' / 'downlink'); entry files pass it
+    - dig_input_config_packet: dig_enabled true/false (was index number), dig_index added for D4i, invalid_dig_index warning __NB! Breaking change__
+    - status_packet: sensor_source 0x09 motion_sensor_address / motion_sensor_state added
+    - status_packet: tilt_sensor_alerts moved into sensor_source, tilt_sensor__deg 0xFF -> unavailable
+    - light_sensor_config_packet: notification_on_every_step -> deprecated_notification_on_every_step
+    - clear_config_packet: profile_config outputs profile_id (was address), calendar_config target added
+    - custom_dali_request: dali_queries list for multiple queries, custom_dali_request_failed warning
+    - address_dali_driver: uplink reply decoded (dali_addressed_driver_count, dali_unaddressed_driver_found)
+    - boot_packet: metering_own_consumption added
+    - invalid_downlink_packet: profile_no_room_error (0x80), profile_days_overlap_error (0x87) added, profile_destination_error typo fixed
+    - location_notification: not_detected (0x02), invalid_response (0x03) added
+    - metering_alert: 0xFFFF / 0xFF -> unavailable
+    - config read-backs: disabled DIG / light sensor, empty multicast slot (multicast_configured), empty profile id list decoded
+    - interface_type: factory_default (0xFF) removed, firmware rejects it
+    - fport 49: time_config_request, metering_alert_config_request, light_sensor_config_request names fixed
+    - driver_memory_write crash fixed
+ - UL20xx_1_1_x encoder:
+    - dig_input_config_packet: dig_enabled true/false, dig_index for D4i, DIG input index always 0
+    - dali_monitor_config_packet: monitoring_interval__s 'disabled' encodes 0 (was 255 s)
+    - light_sensor_config_packet: dim_steps 'disabled' fixed
+    - clear_config_packet: profile_id, calendar_config
+    - fport 49: dig_input_config_request fixed (encoded 0x03), interface_type_config_request added
+
 # Version 0.12.1 07.10.2024
   -UL20xx_1_1x:
     - added tilt_sensor_alerts

@@ -3,7 +3,7 @@ import { decodeRaw } from '../src/ul20xx_1_1_x_decoder_no_uplink.processed';
 
 // entry point for TTN new api
 export function decodeDownlink(input) {
-  return decodeRaw(input.fPort, input.bytes);
+  return decodeRaw(input.fPort, input.bytes, 'downlink');
 }
 
 // entry point for TTN new api

@@ -343,7 +343,14 @@ describe('Commands', () => {
       expected: {
         data: {
           "packet_type": "custom_dali_request",
-          "query_data_raw": "48A1FE48A2A848A3FE48A4FE48A507"
+          "query_data_raw": "48A1FE48A2A848A3FE48A4FE48A507",
+          "dali_queries": [
+            { "address": "dali_single_36", "dali_query": 161, "dali_response": 254 },
+            { "address": "dali_single_36", "dali_query": 162, "dali_response": 168 },
+            { "address": "dali_single_36", "dali_query": 163, "dali_response": 254 },
+            { "address": "dali_single_36", "dali_query": 164, "dali_response": 254 },
+            { "address": "dali_single_36", "dali_query": 165, "dali_response": 7 }
+          ]
         }, errors: [],
         warnings: [],
       },

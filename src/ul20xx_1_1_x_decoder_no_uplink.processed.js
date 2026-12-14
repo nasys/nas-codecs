@@ -210,10 +210,14 @@ export function decodeLightSensorConfig(dataView, result, err) {
   result.packet_type = 'light_sensor_config_packet';
 
   if (dataView.getUint8() === 0xFF) {
+    // step count 0xFF: light sensor disabled, FW echoes/reads back 3 more bytes (flags, samples, address)
+    result.dim_steps = 'disabled';
+    dataView.getRaw(3);
     return;
   }
   var bits = dataView.getUint8Bits();
-  result.notification_on_every_step = bits.getBits(1);
+  // ignored by FW since 1.1.22
+  result.deprecated_notification_on_every_step = bits.getBits(1);
   result.light_sensor_clamps_profile = bits.getBits(1);
   result.light_sensor_clamps_dig = bits.getBits(1);
   result.interpolate_steps = bits.getBits(1);
@@ -241,11 +245,6 @@ function decodeInterfaceType(val, err) {
       return 'dali';
     case 1:
       return 'analog_0_10v';
-    case 254:
-      err.errors.push('not_supported');
-      return 'not_supported';
-    case 254:
-      return 'factory_default';
     default:
       err.errors.push('invalid_value');
       return 'invalid_value';
@@ -283,13 +282,18 @@ export function decodeDigConfig(dataView, result, err) {
 export function decodeDigInputConfigNew(dataView, result, err) {
   result.packet_type = 'dig_input_config_packet';
 
+  // byte 1 is the input index: 0 for the DIG input, the DALI instance number for a D4i motion sensor
   var index = dataView.getUint8();
-  if (index === 0xFF) {
+  var flags = dataView.getUint8();
+  if (index === 0xFF && flags === 0xFF) {
+    // disabled: FW disables only when index and flags are both 0xFF, reads back all 9 bytes as 0xFF
+    result.dig_enabled = false;
+    dataView.getRaw(7);
     return;
   }
-  result.dig_enabled = index;
+  result.dig_enabled = true;
 
-  var bits = dataView.getUint8Bits();
+  var bits = new BitExtract(flags);
   result.dig_mode_button = bits.getBits(1);
   result.polarity_high_or_rising = bits.getBits(1);
   result.notification_on_activation = bits.getBits(1);
@@ -297,6 +301,12 @@ export function decodeDigInputConfigNew(dataView, result, err) {
   result.dig_high_priority = decodeDigHighPriority(bits.getBits(2));
   bits.getBits(1); // 1 bit reserved!
   result.source_d4i_motion_sensor = bits.getBits(1);
+  if (result.source_d4i_motion_sensor) {
+    result.dig_index = index;
+  } else if (index !== 0) {
+    // FW accepts only index 0 for the DIG input (value_error)
+    err.warnings.push('invalid_dig_index');
+  }
 
   result.address = addressParse(dataView.getUint8(), "all_devices", err);
 
@@ -401,13 +411,24 @@ export function decodeProfileConfig(dataView, result, err) {
   }
 }
 
+// FW answers a profile request either with one profile (id, steps, address, days, flags, steps * 2 bytes)
+// or, for 'all_profiles', with the list of stored profile ids (0..7, at most 8, no repeats).
+// A profile is at least 7 bytes and always has a byte above 7 in practice (address, days or a step),
+// so a short run of distinct small values is the id list. An empty reply is an empty list.
 function isProfileIdList(dataView) {
   var left = dataView.availableLen();
-  if (left < 2) {
-    return left > 0;
+  if (left > 8) {
+    return false;
   }
-  var steps = dataView.buffer[dataView.offset + 1];
-  return left !== 5 + steps * 2;
+  var seen = {};
+  for (var i = 0; i < left; i += 1) {
+    var id = dataView.buffer[dataView.offset + i];
+    if (id > 7 || seen[id]) {
+      return false;
+    }
+    seen[id] = true;
+  }
+  return true;
 }
 
 export function decodeProfileIdList(dataView, result) {
@@ -640,6 +661,11 @@ export function decodeMulticastConfig(dataView, result, err) {
     return;
   }
   result.multicast_device = dev;
+  if (dataView.availableLen() === 0) {
+    // config request reply for a slot that is not set
+    result.multicast_configured = false;
+    return;
+  }
   result.devaddr = bytesToHexStr(dataView.getRaw(4).reverse());
 
   result.nwkskey = bytesToHexStr(dataView.getRaw(16));
@@ -650,9 +676,13 @@ export function decodeMulticastConfig(dataView, result, err) {
 export function decodeClearConfig(dataView, result, err) {
   result.packet_type = 'clear_config_packet';
   switch (dataView.getUint8()) {
+    case 0x20:
+      result.reset_target = 'calendar_config';
+      break;
     case 0x21:
       result.reset_target = 'profile_config';
-      result.address = addressParse(dataView.getUint8(), 'all_profiles', err);
+      var clearId = dataView.getUint8();
+      result.profile_id = clearId === 0xFF ? 'all_profiles' : clearId;
       break;
     case 0x23:
       result.reset_target = 'holiday_config';
@@ -842,7 +872,7 @@ function tiltSensorAlerts(bits, result, err) {
   if (bits.getBits(1)){
     tiltalerts.push('shake_in_24h');
   }
-  result.tilt_sensor_alerts = tiltalerts
+  result.sensor_source.tilt_sensor_alerts = tiltalerts;
   return result;
 }
 
@@ -889,28 +919,54 @@ export function decodeDimmingCommand(dataView, result, err) {
   }
 }
 
-export function decodeCustomDaliReq(dataView, result, err) {
+export function decodeCustomDaliReq(dataView, result, err, direction) {
   result.packet_type = 'custom_dali_request';
 
+  var len = dataView.availableLen();
   var offset = dataView.offset;
-  result.query_data_raw = bytesToHexStr(dataView.getRaw(dataView.availableLen()));
+  result.query_data_raw = bytesToHexStr(dataView.getRaw(len));
   // restore previous offset like the getRaw read never happened
   dataView.offset = offset;
 
-  // if lengt is 2 then address+query, 3 then address+query+asnwer.
-  // If length is more, we cant assume anything, because we dont know if its uplink or downlink.
-  if (dataView.availableLen() > 3) {
-    dataView.getRaw(dataView.availableLen());
+  // downlink: 1-5 (address, query) pairs
+  // uplink: one (address, query, answer) triplet per answered query, 0-5 of them
+  // 6 bytes fits both, it is taken as uplink unless the direction is known
+  var isUplink;
+  if (direction === 'uplink') {
+    isUplink = true;
+  } else if (direction === 'downlink') {
+    isUplink = false;
+  } else {
+    isUplink = len % 3 === 0;
+  }
+  var entryLen = isUplink ? 3 : 2;
+  if (len % entryLen !== 0) {
+    err.errors.push('invalid_packet_length');
+    dataView.getRaw(len);
     return;
   }
+  if (len === 0) {
+    err.warnings.push(isUplink ? 'custom_dali_request_failed' : 'custom_dali_request_empty');
+  }
 
-  var addr = dataView.getUint8();
-  result.address = addressParse(addr, null, err);
+  result.dali_queries = [];
+  while (dataView.availableLen()) {
+    var query = {};
+    query.address = addressParse(dataView.getUint8(), null, err);
+    query.dali_query = dataView.getUint8();
+    if (isUplink) {
+      query.dali_response = dataView.getUint8();
+    }
+    result.dali_queries.push(query);
+  }
 
-  result.dali_query = dataView.getUint8();
-
-  if (dataView.availableLen() === 1) {
-    result.dali_response = dataView.getUint8();
+  // a single query is also given on the top level, as before
+  if (result.dali_queries.length === 1) {
+    result.address = result.dali_queries[0].address;
+    result.dali_query = result.dali_queries[0].dali_query;
+    if (isUplink) {
+      result.dali_response = result.dali_queries[0].dali_response;
+    }
   }
 }
 
@@ -1015,7 +1071,7 @@ export function decodeWriteDriverMemory(dataView, result, err) {
     return;
   }
 
-  decodeDriverMemoryPartial(dataView, result);
+  decodeDriverMemoryPartial(dataView, result, err);
   result.memory_value = bytesToHexStr(dataView.getRaw(dataView.availableLen()));
 }
 
@@ -1037,9 +1093,24 @@ export function decodeTimedDimmingCommand(dataView, result, err) {
   }
 }
 
-export function decodeAddressDaliDriver(dataView, result, err) {
+export function decodeAddressDaliDriver(dataView, result, err, direction) {
   result.packet_type = 'address_dali_driver';
-  result.address = addressParse(dataView.getUint8(), 'rescan_dali_bus', err);
+  var value = dataView.getUint8();
+  // downlink: address to give (0xFF rescans the bus)
+  // uplink: driver count after the command, same as boot packet byte 15
+  // unknown direction: 0xFF is the rescan downlink, anything else the uplink reply
+  var isUplink = direction === 'uplink' || (direction !== 'downlink' && value !== 0xFF);
+  if (!isUplink) {
+    result.address = addressParse(value, 'rescan_dali_bus', err);
+    return;
+  }
+  var bits = new BitExtract(value);
+  result.dali_addressed_driver_count = bits.getBits(7);
+  var unaddressed = bits.getBits(1);
+  result.dali_unaddressed_driver_found = unaddressed;
+  if (unaddressed) {
+    err.warnings.push('unadressed_dali_driver_on_bus');
+  }
 }
 
 export function decodeDaliIdentify(result) {
@@ -1051,14 +1122,14 @@ export function decodeOpenDrainSwitching(dataView, result) {
   result.open_drain_output_on = dataView.getUint8Bits().getBits(1);
 }
 
-export function decodeFport60(dataView, result, err) {
+export function decodeFport60(dataView, result, err, direction) {
   var header = dataView.getUint8();
   switch (header) {
     case 0x01:
       decodeDimmingCommand(dataView, result, err);
       return;
     case 0x03:
-      decodeCustomDaliReq(dataView, result, err);
+      decodeCustomDaliReq(dataView, result, err, direction);
       return;
     case 0x04:
       decodeCustomDaliCommand(dataView, result);
@@ -1080,7 +1151,7 @@ export function decodeFport60(dataView, result, err) {
       return;
 
     case 0x0A:
-      decodeAddressDaliDriver(dataView, result, err);
+      decodeAddressDaliDriver(dataView, result, err, direction);
       return;
     case 0x0B:
       decodeDaliIdentify(result);
@@ -1148,12 +1219,34 @@ function decodeSensorSource(dataView, header, result, err) {
     return 1;
   }
   if (header == 0x08) {
-    tilt_sensor_alerts = tiltSensorAlerts(dataView.getUint8Bits(),result, err)
+    tiltSensorAlerts(dataView.getUint8Bits(), result, err);
     var deg = dataView.getUint8();
     if (deg == 0xFF) {
-      deg = null;
+      deg = 'unavailable';
     }
     result.sensor_source.tilt_sensor__deg = deg;
+    return 2;
+  }
+  if (header == 0x09) {
+    // d4i_motion_sensor: D4i control device (occupancy sensor) used as the DIG input source
+    // address is always 0xFF for now (firmware only supports broadcast)
+    result.sensor_source.motion_sensor_address = dataView.getUint8();
+    var state = dataView.getUint8();
+    switch (state) {
+      case 0x00:
+        state = 'no_movement_vacant';
+        break;
+      case 0x55:
+        state = 'movement_vacant';
+        break;
+      case 0xAA:
+        state = 'no_movement_occupied';
+        break;
+      case 0xFF:
+        state = 'movement_occupied';
+        break;
+    }
+    result.sensor_source.motion_sensor_state = state;
     return 2;
   }
   return 0;
@@ -1436,7 +1529,7 @@ function optionalFeaturesParser(byte) {
   res.ldr_input = bits.getBits(1);
   res.open_drain_output = bits.getBits(1);
   res.metering = bits.getBits(1);
-  bits.getBits(1);
+  res.metering_own_consumption = bits.getBits(1);
   bits.getBits(1);
   return res;
 }
@@ -1550,10 +1643,12 @@ function errorCodeParser(reason) {
       return 'internal_error';
     case 0x0E:
       return 'packet_size_error';
+    case 0x80:
+      return 'profile_no_room_error';
     case 0x81:
       return 'profile_id_seq_error';
     case 0x82:
-      return 'profile_destination_eror';
+      return 'profile_destination_error';
     case 0x83:
       return 'profile_days_error';
     case 0x84:
@@ -1562,6 +1657,8 @@ function errorCodeParser(reason) {
       return 'profile_step_value_error';
     case 0x86:
       return 'profile_step_unsorted_error';
+    case 0x87:
+      return 'profile_days_overlap_error';
     default:
       return 'invalid_error_code';
   }
@@ -1589,7 +1686,7 @@ function decodeFport49(dataView, result, err) {
       result.packet_type = 'status_config_request';
       return;
     case 0x09:
-      result.packet_type = 'time_config_packet';
+      result.packet_type = 'time_config_request';
       return;
     case 0x0B:
       result.packet_type = 'usage_config_request';
@@ -1601,7 +1698,7 @@ function decodeFport49(dataView, result, err) {
       result.packet_type = 'onboard_led_config_request';
       return;
     case 0x16:
-      result.packet_type = 'metering_alert_confic_request';
+      result.packet_type = 'metering_alert_config_request';
       return;
     case 0x52:
       result.packet_type = 'multicast_config_request';
@@ -1638,7 +1735,7 @@ function decodeFport49(dataView, result, err) {
       result.packet_type = 'dig_input_config_request';
       return;
     case 0x29:
-      result.packet_type = 'light_input_config_request';
+      result.packet_type = 'light_sensor_config_request';
       return;
     case 0x2A:
       result.packet_type = 'dim_notify_config_request';
@@ -1665,7 +1762,9 @@ function decodeFport51(dataView, result, err) {
   }
 }
 
-function decodeByFport(fport, bytes, result, err) {
+// direction: 'uplink', 'downlink' or undefined (unknown, e.g. the playground).
+// Only needed where the same header has a different uplink and downlink layout of the same length.
+function decodeByFport(fport, bytes, result, err, direction) {
   var dataView = new BinaryExtract(bytes);
   if (dataView.availableLen() === 0) {
     err.errors.push('empty_payload');
@@ -1676,7 +1775,7 @@ function decodeByFport(fport, bytes, result, err) {
   } else if (fport === 51) {
     decodeFport51(dataView, result, err);
   } else if (fport === 60) {
-    decodeFport60(dataView, result, err);
+    decodeFport60(dataView, result, err, direction);
   } else {
     err.errors.push('invalid_fport');
   }
@@ -1686,11 +1785,11 @@ function decodeByFport(fport, bytes, result, err) {
   }
 }
 
-export function decodeRaw(fport, bytes) {
+export function decodeRaw(fport, bytes, direction) {
   var res = {};
   var err = { errors: [], warnings: [] };
   try {
-    decodeByFport(fport, bytes, res, err);
+    decodeByFport(fport, bytes, res, err, direction);
   } catch (error) {
     err.errors.push("decoder_error " + error.message);
   }

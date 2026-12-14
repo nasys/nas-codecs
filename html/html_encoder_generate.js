@@ -170,7 +170,7 @@ function strickOutput(res) {
     var fport = document.getElementById('fPort').innerText;
     var hex = document.getElementById('hexValue').innerText;
     var buffer = hexToBytes(hex);
-    var decoded = decodeRaw(parseInt(fport), buffer);
+    var decoded = decodeRaw(parseInt(fport), buffer, 'downlink');
     console.log(decoded);
     var str_json = JSON.stringify(decoded, null, 2).trim();
     console.log(str_json);

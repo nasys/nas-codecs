@@ -290,7 +290,7 @@ function encode_dali_monitor_config(data, pack, err){
     bits1.addBit(data.correct_dali_dimming_level, 'correct_dali_dimming_level');
     bits1.addBit(data.periodic_bus_scan_enabled, 'periodic_bus_scan_enabled');
     pack.addUint8(bits1.data_byte);
-    pack.addUint16(strLookup(data.monitoring_interval__s, {'disabled': 0xFF}, err), 'monitoring_interval__s');
+    pack.addUint16(strLookup(data.monitoring_interval__s, {'disabled': 0}, err), 'monitoring_interval__s');
 }
 
 function fallback_dim_config(data, pack, err){
@@ -368,7 +368,26 @@ function encodeDigHighPriority(value, err) {
 
 function dig_input_config(data, pack, err){
     pack.addUint8(0x28);
-    pack.addUint8(strLookup(data.dig_enabled, {'dig_enabled': 0x00, 'dig_disabled': 0xFF}), 'dig_enabled');
+    var enabled = data.dig_enabled;
+    if (typeof enabled === 'string') {
+        enabled = enabled.toLowerCase();
+    }
+    // false, or the older 'dig_disabled' / 0xFF forms
+    if (enabled === false || enabled === 'false' || enabled === 'dig_disabled' || enabled === 0xFF || enabled === '255') {
+        // FW disables DIG only when index and flags are both 0xFF, the rest is ignored
+        for (var i = 0; i < 9; i++) {
+            pack.addUint8(0xFF);
+        }
+        return;
+    }
+    // byte 1 is the input index: always 0 for the DIG input (FW rejects others),
+    // dig_index (DALI instance number) for a D4i motion sensor
+    var d4i = data.source_d4i_motion_sensor === true || data.source_d4i_motion_sensor === 'true' || parseInt(data.source_d4i_motion_sensor) === 1;
+    if (d4i && 'dig_index' in data) {
+        pack.addUint8(data.dig_index, 'dig_index');
+    } else {
+        pack.addUint8(0x00, 'dig_index');
+    }
 
     var bits1 = new BitPack(err);
     bits1.addBit(data.dig_mode_button, 'dig_mode_button');
@@ -404,10 +423,20 @@ function dig_input_config(data, pack, err){
 
 function light_sensor_config(data, pack, err){
     pack.addUint8(0x29);
-    pack.addUint8(strLookup(data.dim_steps.length, {'disabled': 0xFF}, err), 'step_count');
+    if (data.dim_steps === 'disabled') {
+        // FW disables the light sensor on step count 0xFF with exactly 5 bytes
+        pack.addUint8(0xFF);
+        pack.addUint8(0xFF);
+        pack.addUint8(0xFF);
+        pack.addUint8(0xFF);
+        return;
+    }
+    pack.addUint8(data.dim_steps.length, 'step_count');
 
     var bits1 = new BitPack(err);
-    bits1.addBit(data.notification_on_every_step, 'notification_on_every_step');
+    // ignored by FW since 1.1.22, old name still accepted
+    var everyStep = 'deprecated_notification_on_every_step' in data ? data.deprecated_notification_on_every_step : data.notification_on_every_step;
+    bits1.addBit(everyStep === undefined ? false : everyStep, 'deprecated_notification_on_every_step');
     bits1.addBit(data.light_sensor_clamps_profile, 'light_sensor_clamps_profile');
     bits1.addBit(data.light_sensor_clamps_dig, 'light_sensor_clamps_dig');
     bits1.addBit(data.interpolate_steps, 'interpolate_steps');
@@ -415,11 +444,9 @@ function light_sensor_config(data, pack, err){
 
     pack.addUint8(data.measurement_duration__s, 'measurement_duration__s');
     pack.addUint8(addressEncode(data.address, err), 'address');
-    if (data.dim_steps != 'disabled'){
-        for (var i=0; i < data.dim_steps.length; i++){
-            pack.addFloat(data.dim_steps[i].light_level__lx, 'light_level__lx');
-            pack.addUint8(strLookup(data.dim_steps[i].dimming_level__percent, {'inactive': 0xFF}, err), 'dimming_level__percent');
-        }
+    for (var i=0; i < data.dim_steps.length; i++){
+        pack.addFloat(data.dim_steps[i].light_level__lx, 'light_level__lx');
+        pack.addUint8(strLookup(data.dim_steps[i].dimming_level__percent, {'inactive': 0xFF}, err), 'dimming_level__percent');
     }
 }
 
@@ -431,7 +458,7 @@ function dim_notify_config(data, pack, err){
 
 function interface_type_config(data, pack, err){
     pack.addUint8(0x2B);
-    var lookup = {"dali":0, "analog_0_10v": 1, "factory_default": 255};
+    var lookup = {"dali":0, "analog_0_10v": 1};
     pack.addUint8(lookup[data["interface_type"]], 'interface_type');
 }
 
@@ -456,6 +483,9 @@ function multicast_config(data, pack, err){
 }
 
 function encodeProfile(profile, err){
+    if (typeof profile === 'number' && profile >= 0 && profile <= 7) {
+        return profile;
+    }
     switch(profile){
         case 'profile_0':
             return 0x00;
@@ -508,9 +538,14 @@ function clear_config(data, pack, err){
         case 'dig_input_config':
             pack.addUint8(0x28);
             break;
+        case 'calendar_config':
+            pack.addUint8(0x20);
+            break;
         case 'profile_config':
             pack.addUint8(0x21);
-            pack.addUint8(encodeProfile(data.address, err), 'profile_id');
+            // the byte is a profile id; 'address' is the old key, still accepted
+            var clearId = 'profile_id' in data ? data.profile_id : data.address;
+            pack.addUint8(encodeProfile(clearId, err), 'profile_id');
             break;
         case 'holiday_config':
             pack.addUint8(0x23);
@@ -531,10 +566,10 @@ function clear_config(data, pack, err){
 
 function encode_conf_requests(data, pack, err){
     switch(data.packet_type){
-        case 'ldr_input_config_request':
+        case 'deprecated_ldr_input_config_request':
             pack.addUint8(0x01);
             break;
-        case 'dig_input_config_request':
+        case 'deprecated_dig_input_config_request':
             pack.addUint8(0x03);
             break;
         case 'status_config_request':
@@ -588,6 +623,9 @@ function encode_conf_requests(data, pack, err){
             break;
         case 'dim_notify_config_request':
             pack.addUint8(0x2A);
+            break;
+        case 'interface_type_config_request':
+            pack.addUint8(0x2B);
             break;
         case 'multicast_config_request':
             pack.addUint8(0x52);
