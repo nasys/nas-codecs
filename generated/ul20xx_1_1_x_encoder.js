@@ -435,10 +435,33 @@ function convertMonth(data){
             day: Month_Day[1]}
 }
 
+var DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]; // the firmware accepts 02/29
+
+// Checks a holiday month/day as the firmware does, and for exact_date false whether the
+// FW 1.1.36 and older lookup can ever run it. That lookup compares the configured month with
+// the 0-11 month and the configured day with the day + 1, so a holiday runs one month later
+// and one day earlier: never in month 12, never on day 1, never on 01/31 (would be 30 February),
+// and 01/30 only on 29 February.
+function check_holiday_date(text, month, day, exactDate, err){
+    if (isNaN(month) || isNaN(day) || month < 1 || month > 12 || day < 1 || day > DAYS_IN_MONTH[month - 1]) {
+        err.errors.push("holidays " + text + " invalid_date");
+        return;
+    }
+    if (exactDate) {
+        return;
+    }
+    if (month === 12 || day === 1 || (month === 1 && day === 31)) {
+        err.errors.push("holidays " + text + " never_runs_without_exact_date");
+    } else if (month === 1 && day === 30) {
+        err.warnings.push("holidays " + text + " runs_only_on_feb_29_without_exact_date");
+    }
+}
+
 function encode_holiday_config(data, pack, err){
     pack.addUint8(0x23);
-    // length: number of holidays in bits 0-6, bit 7 exact_date (holidays on the configured month and day).
-    // exact_date defaults to true; false keeps the FW 1.1.30 and older lookup.
+    // length: number of holidays in bits 0-6, bit 7 exact_date (FW 1.1.37 and newer: holidays run on the
+    // configured month and day). exact_date defaults to true; false keeps the FW 1.1.36 and older lookup
+    // (FW 1.1.36 and older reject a length with bit 7 set).
     var exactDate = data.exact_date === undefined ? true : data.exact_date;
     var length = data.holidays.length <= 24 ? data.holidays.length : 'invalid';
     var lengthBits = new BitPack(err);
@@ -448,6 +471,7 @@ function encode_holiday_config(data, pack, err){
 
     for (var i = 0; i < data.holidays.length; i++){
         var Month_Day = convertMonth(data.holidays[i]);
+        check_holiday_date(data.holidays[i], parseInt(Month_Day.month, 10), parseInt(Month_Day.day, 10), exactDateBit !== 0, err);
         pack.addUint8(Month_Day.month, 'month');
         pack.addUint8(Month_Day.day, 'day');
     }

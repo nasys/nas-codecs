@@ -102,13 +102,14 @@ describe('UL20xx packet encoder', () => {
   });
 
   test('50_holiday_config_packet DS', () => {
-    var bytes = hexToBytes('2303010105010C17');
+    // the DS dates (01/01, 05/01, 12/23) never run without exact_date, see holiday_exact_date tests
+    var bytes = hexToBytes('2383010105010C17');
     var fport = 50;
     test_decode_encode(bytes, fport);
   });
 
   test('50_holiday_config_packet max 24 holidays', () => {
-    var bytes = hexToBytes('2318' + '0101'.repeat(24));
+    var bytes = hexToBytes('2318' + '0102'.repeat(24));
     var fport = 50;
     test_decode_encode(bytes, fport);
   });
@@ -131,8 +132,8 @@ describe('UL20xx packet encoder', () => {
   });
 
   test('50_holiday_config_packet exact_date false keeps the old lookup', () => {
-    var res = rawEncode({ data: { packet_type: 'holiday_config_packet', exact_date: false, holidays: ['05/01'] } });
-    expect(res.bytes).toEqual(hexToBytes('23010501'));
+    var res = rawEncode({ data: { packet_type: 'holiday_config_packet', exact_date: false, holidays: ['05/02'] } });
+    expect(res.bytes).toEqual(hexToBytes('23010502'));
     expect(res.errors).toEqual([]);
     expect(res.warnings).toEqual([]);
   });
@@ -183,7 +184,7 @@ describe('UL20xx packet encoder', () => {
     // holidays in the middle and at the end, old (0x01) and exact_date (0x81)
     test_decode_encode(hexToBytes('FE 23 01 06 18 23 81 06 18 25 28'), 50);
     test_decode_encode(hexToBytes('FE 25 28 23 82 01 01 0C 18'), 50);
-    test_decode_encode(hexToBytes('FE 25 28 23 02 01 01 0C 18'), 50);
+    test_decode_encode(hexToBytes('FE 25 28 23 02 01 02 0B 18'), 50);
   });
   test('50_chained_config_packet holidays exact_date defaults to true', () => {
     var res = rawEncode({ data: { packet_type: 'chained_config_packet', payloads: [
