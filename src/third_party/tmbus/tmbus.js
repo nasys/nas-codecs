@@ -171,6 +171,7 @@ function i2t(i) {
 	var l = ln(i) || 0, b = l > 5 ? 1 : 0, s = b ? i[--l] : 0, i = l ? ba2b(i.slice(b, l)) : i;
 	if(!i) return null;
 	var r = i2d(i>>16);
+	if(!r) return null; // NAS: date part not set, time alone is not a time point
 	r.hr = i>>8&0x1F;
 	r.mi = i&0x3F;
 	if(b) r.se = s&0x3F;

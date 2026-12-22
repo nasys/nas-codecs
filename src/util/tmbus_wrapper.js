@@ -34,10 +34,24 @@ function convert_units(unit) {
   unit = unit.replace('°', 'deg');
   return unit;
 }
+// EN 13757-3 date types G/F mark recurring dates with reserved values:
+// year 127 = every year, month 15 = every month, day 0 = every day.
+// tmbus maps year 127 to 2027, so check rawY and output 'X' digits
+// (ISO 8601-2 style) to keep recurring dates apart from real ones.
 function convert_time_to_iso(x) {
-  var iso_time = x.y + '-' + pad(x.m, 2) + '-' + pad(x.d, 2);
-  if (x.hr) {
-    iso_time += 'T' + pad(x.hr, 2) + ':' + pad(x.mi, 2);
+  if (!x) {
+    return null;
+  }
+  var year_str = x.rawY === 127 ? 'XXXX' : String(x.y);
+  var month_str = x.m === 15 ? 'XX' : pad(x.m, 2);
+  var day_str = x.d === 0 ? 'XX' : pad(x.d, 2);
+  var iso_time = year_str + '-' + month_str + '-' + day_str;
+  // hr is undefined for date only records (CP16), 0 is midnight.
+  // Hour 31 and minute 63 are not valid times (all bits set), treated as every hour / every minute.
+  if (x.hr !== undefined) {
+    var hour_str = x.hr === 31 ? 'XX' : pad(x.hr, 2);
+    var minute_str = x.mi === 63 ? 'XX' : pad(x.mi, 2);
+    iso_time += 'T' + hour_str + ':' + minute_str;
   }
   return iso_time;
 }

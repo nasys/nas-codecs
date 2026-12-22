@@ -1,3 +1,11 @@
+# Version 0.13.1 22.12.2026
+ - M-Bus data records (tmbus_wrapper), regenerated UM30xx_4_0_x:
+    - recurring dates (EN 13757-3 type G/F) are now marked with X digits: year 127 (every year) -> 'XXXX-06-15', was '2027-06-15' and could not be told apart from a real 2027 date; month 15 (every month) -> '2027-XX-01', was '2027-15-01'; day 0 (every day) -> '2027-06-XX', was '2027-06-00'
+    - date and time records: time is no longer dropped between 00:00 and 00:59, '2023-10-01' -> '2023-10-01T00:30' __NB! Output change for regular records__
+    - date and time records: hour 31 -> 'TXX:30', minute 63 -> 'T23:XX' (were 'T31:30', 'T23:63')
+    - all-zero date (0x0000) gives null instead of making the whole decode throw
+    - date and time records with all-zero date but non-zero time give null instead of making the whole decode throw (fixed in third_party/tmbus i2t)
+
 # Version 0.13.0 14.12.2026 (Breaking changes)
  - UL20xx_1_1_x, aligned with firmware 1.1.x and the public docs:
     - decodeRaw takes optional direction ('uplink' / 'downlink'); entry files pass it
